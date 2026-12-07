@@ -77,7 +77,8 @@ form.addEventListener('submit', async event => {
     });
     // Netlify can reject requests before the function runs, with a non-JSON body.
     if (response.status === 429) throw new Error('Too many attempts. Please try again in 15 minutes.');
-    const result = await response.json();
+    const result = await response.json().catch(() => null);
+    if (!result || typeof result !== 'object') throw new Error('We couldn’t confirm your signup. Please try again in a moment.');
     if (!response.ok) {
       formErrors(result.errors);
       throw new Error(result.error || 'We couldn’t confirm your signup. Please try again.');

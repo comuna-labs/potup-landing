@@ -1,8 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateSignup, handleWaitlist, saveSignupOnce } from '../waitlist.js';
+import { validateSignup, handleWaitlist, saveSignupOnce, sheetsConfig, storageFailureReason } from '../waitlist.js';
 
 const signup = { name: '  Mei   Tan  ', email: '  mei@example.com  ', telegram: 'mei_runs', consent: true };
+
+test('Sheets configuration accepts dashboard values and quoted .env copies', () => {
+  const config = {
+    GOOGLE_SHEETS_SPREADSHEET_ID: 'spreadsheet-id',
+    GOOGLE_SERVICE_ACCOUNT_EMAIL: 'service@example.com',
+    GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\nexample\n-----END PRIVATE KEY-----',
+    GOOGLE_SHEETS_WAITLIST_TAB: "Runner's Waitlist",
+  };
+  const expected = sheetsConfig(config);
+  assert.equal(expected.tab, "Runner''s Waitlist");
+  assert.deepEqual(sheetsConfig(Object.fromEntries(Object.entries(config).map(([key, value]) => [key, ` "${value.replace(/\n/g, '\\n')}" `]))), expected);
+  assert.deepEqual(sheetsConfig({ ...config, GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: `'${config.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\n/g, '\\r\\n')}'` }), expected);
+  assert.equal(sheetsConfig({ ...config, GOOGLE_SHEETS_WAITLIST_TAB: ' ' }).tab, 'Potup Waitlist');
+  for (const key of ['GOOGLE_SHEETS_SPREADSHEET_ID', 'GOOGLE_SERVICE_ACCOUNT_EMAIL', 'GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY']) {
+    assert.throws(() => sheetsConfig({ ...config, [key]: ' "" ' }), { code: 'NOT_CONFIGURED' });
+  }
+});
+
+test('storage diagnostics identify failures without exposing raw Google errors', () => {
+  for (const [error, expected] of [
+    [{ code: 'NOT_CONFIGURED' }, /Functions scope/],
+    [{ code: 'ERR_OSSL_UNSUPPORTED' }, /private key/],
+    [{ response: { status: 400, data: { error: 'invalid_grant' } } }, /authentication failed/],
+    [{ response: { status: 400 } }, /tab name/],
+    [{ response: { status: 401 } }, /authentication failed/],
+    [{ response: { status: 403 } }, /share the spreadsheet/],
+    [{ response: { status: 404 } }, /Spreadsheet not found/],
+    [{ code: 'ETIMEDOUT' }, /connectivity/],
+  ]) {
+    error.message = 'sensitive-row-and-key';
+    error.config = { headers: { Authorization: 'secret-token' } };
+    const reason = storageFailureReason(error);
+    assert.match(reason, expected);
+    assert.doesNotMatch(reason, /sensitive|secret-token/);
+  }
+});
 
 test('normalises contact details and preserves international names', () => {
   const result = validateSignup(signup);

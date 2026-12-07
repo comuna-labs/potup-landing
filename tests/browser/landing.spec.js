@@ -105,3 +105,27 @@ test('platform rate limits display a helpful message even without a JSON respons
   await expect(page.locator('#form-message')).toContainText('Too many attempts. Please try again in 15 minutes.');
   await expect(submit).toBeEnabled();
 });
+
+for (const status of [502, 503, 200]) {
+  test(`non-JSON platform response (${status}) preserves the form and allows a retry`, async ({ page }) => {
+    await page.goto('/#waitlist');
+    await page.getByLabel('Your name').fill('Mei Tan');
+    await page.getByLabel('Telegram username').fill('@mei_runs');
+    await page.locator('#consent').check();
+    const requestIds = [];
+    await page.route('**/api/waitlist', route => {
+      requestIds.push(route.request().postDataJSON().requestId);
+      return route.fulfill(requestIds.length === 1
+        ? { status, contentType: 'text/html', body: '<h1>Gateway error</h1>' }
+        : { json: { ok: true } });
+    });
+    const submit = page.getByRole('button', { name: 'Join the waitlist', exact: true });
+    await submit.click();
+    await expect(page.locator('#form-message')).toHaveText('We couldn’t confirm your signup. Please try again in a moment.');
+    await expect(page.getByLabel('Your name')).toHaveValue('Mei Tan');
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.locator('#form-message')).toContainText('You’re on the Potup waitlist');
+    expect(requestIds[0]).toBe(requestIds[1]);
+  });
+}

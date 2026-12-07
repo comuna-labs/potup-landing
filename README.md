@@ -25,6 +25,19 @@ Set the Google Sheets variables listed in `.env.example` in Netlify's
 environment settings with Functions scope. Never copy `.env.local` into
 the published directory. `PUBLIC_SITE_URL`, if set, also needs Build scope.
 
+If `/api/waitlist` returns 502, inspect Netlify's `waitlist` function logs.
+The handler reports a safe diagnostic for key formatting, authentication,
+permissions, missing spreadsheets, and invalid ranges without logging contact
+details or credentials. Check the production environment values against
+`.env.example`, including the exact tab name. The private key accepts actual
+newlines or literal `\n` escapes; copied surrounding quotes are removed.
+Redeploy after changing function environment variables.
+See [Netlify's function environment variable documentation](https://docs.netlify.com/build/functions/environment-variables/).
+
+CSP violations referencing `about:srcdoc` come from an embedded document.
+This site does not create one. Recheck in a clean browser profile and open
+the deployed URL directly to isolate injected preview or extension code.
+
 The function uses Netlify's trusted `context.ip` for client identity.
 Local Node requests use the socket address. Neither trusts client-supplied
 forwarding headers. Netlify enforces ten requests per IP and domain over

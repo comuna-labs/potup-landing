@@ -19,15 +19,37 @@ export function validateSignup(input) {
   return { errors, data: { name, email, telegram: `@${telegram}`, consent: true } };
 }
 
-export async function appendSignup(data, env = process.env) {
-  const spreadsheetId = env.GOOGLE_SHEETS_SPREADSHEET_ID;
-  const email = env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const key = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, '\n');
+// Dashboard values may be pasted with the quotes used in a .env file.
+function envValue(value = '') {
+  const trimmed = value.trim();
+  return /^("[\s\S]*"|'[\s\S]*')$/.test(trimmed) ? trimmed.slice(1, -1).trim() : trimmed;
+}
+
+export function sheetsConfig(env = process.env) {
+  const spreadsheetId = envValue(env.GOOGLE_SHEETS_SPREADSHEET_ID);
+  const email = envValue(env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
+  const key = envValue(env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY).replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
   if (!spreadsheetId || !email || !key) { const error = new Error('not_configured'); error.code = 'NOT_CONFIGURED'; throw error; }
+  const tab = (envValue(env.GOOGLE_SHEETS_WAITLIST_TAB) || 'Potup Waitlist').replace(/'/g, "''");
+  return { spreadsheetId, email, key, tab };
+}
+
+export async function appendSignup(data, env = process.env) {
+  const { spreadsheetId, email, key, tab } = sheetsConfig(env);
   const auth = new google.auth.JWT({ email, key, scopes: ['https://www.googleapis.com/auth/spreadsheets'] });
   const sheets = google.sheets({ version: 'v4', auth });
-  const tab = (env.GOOGLE_SHEETS_WAITLIST_TAB || 'Potup Waitlist').replace(/'/g, "''");
   return saveSignupOnce(data, { values: sheets.spreadsheets.values, spreadsheetId, tab });
+}
+
+// Return only fixed messages: Google errors can contain credentials or row data.
+export function storageFailureReason(error) {
+  if (error.code === 'NOT_CONFIGURED') return 'Missing Google Sheets configuration. Check Netlify environment variables with Functions scope and redeploy.';
+  if (error.code?.startsWith?.('ERR_OSSL_') || error.code === 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE') return 'Invalid service account private key. Check the PEM value and newline formatting.';
+  if (error.response?.data?.error === 'invalid_grant' || error.response?.status === 401) return 'Google authentication failed. Check the service account email and private key.';
+  if (error.response?.status === 403) return 'Google denied access. Enable the Sheets API and share the spreadsheet with the service account as an Editor.';
+  if (error.response?.status === 404) return 'Spreadsheet not found. Check the spreadsheet ID and service account access.';
+  if (error.response?.status === 400) return 'Google rejected the Sheets request. Check the configured tab name and spreadsheet ID.';
+  return 'Google Sheets request failed. Check connectivity, API quotas, and service availability.';
 }
 
 // Serialise read/write operations within each process. This queue does not
@@ -85,8 +107,8 @@ export async function handleWaitlist(req, { clientAddress, append = appendSignup
     await append(data);
     return json(200, { ok: true });
   } catch (error) {
-    // Never log contact details, tokens, keys, or raw Google API errors.
+    console.error(`Waitlist write failed: ${storageFailureReason(error)}`);
     if (error.code === 'NOT_CONFIGURED') { return json(503, { error: 'Signups are temporarily unavailable. Please try again later.' }); }
-    else { console.error('Waitlist write failed. Check the Google Sheets connection.'); return json(502, { error: 'We couldn’t confirm your signup. Please try again in a moment.' }); }
+    return json(502, { error: 'We couldn’t confirm your signup. Please try again in a moment.' });
   }
 }
