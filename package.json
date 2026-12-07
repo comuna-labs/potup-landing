@@ -1,0 +1,25 @@
+{
+  "name": "potup-landing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "husky",
+    "commitlint": "commitlint",
+    "build": "node scripts/build.js",
+    "dev": "node server.js",
+    "start": "node server.js",
+    "check": "node --check server.js && node --check app.js && node --check waitlist.js && node --check site.js && node --check netlify/functions/waitlist.js && node --check scripts/build.js",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "googleapis": "^191.0.0"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@playwright/test": "^1.65.2",
+    "husky": "^9.1.7"
+  }
+}
